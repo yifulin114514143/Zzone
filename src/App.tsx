@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp } from "lucide-react";
-import { REDEEM_CODES } from "./industry/codes";
+import { getActiveRedeemCodes } from "./industry/codes";
 import { localizeEvent, localizeMerch } from "./industry/localizedData";
 import { MERCH_ITEMS } from "./industry/merch";
 import { INITIAL_NEWS, OFFICIAL_SNAPSHOT_META } from "./industry/news";
@@ -21,11 +21,17 @@ import { ArticleModal } from "./components/ArticleModal";
 import { GlobalSearchModal } from "./components/GlobalSearchModal";
 import { RedeemCodesModal } from "./components/RedeemCodesBar";
 import { MobileDock, TopNav } from "./components/TopNav";
-import { EventsView } from "./views/EventsView";
-import { FeedView } from "./views/FeedView";
 import { HomeView } from "./views/HomeView";
-import { HubView } from "./views/HubView";
-import { MerchView } from "./views/MerchView";
+
+const loadFeedView = () => import("./views/FeedView");
+const loadEventsView = () => import("./views/EventsView");
+const loadMerchView = () => import("./views/MerchView");
+const loadHubView = () => import("./views/HubView");
+
+const FeedView = lazy(() => loadFeedView().then((m) => ({ default: m.FeedView })));
+const EventsView = lazy(() => loadEventsView().then((m) => ({ default: m.EventsView })));
+const MerchView = lazy(() => loadMerchView().then((m) => ({ default: m.MerchView })));
+const HubView = lazy(() => loadHubView().then((m) => ({ default: m.HubView })));
 
 const VALID_TABS: NavTab[] = ["home", "feed", "events", "merch", "hub"];
 
@@ -34,26 +40,33 @@ function getInitialTab(): NavTab {
   return VALID_TABS.includes(hash) ? hash : "home";
 }
 
-const MERCH_CHECK_TOAST: Record<AppLang, { ok: string; fallback: string; backTop: string }> = {
+const MERCH_CHECK_TOAST: Record<
+  AppLang,
+  { ok: string; fallback: string; backTop: string; fairyEgg: string }
+> = {
   zh: {
     ok: "已同步米游铺最新商品目录（当前均为最新）",
     fallback: "已刷新周边目录",
     backTop: "返回顶部",
+    fairyEgg: "Fairy：欢迎归来，绳匠。新艾利都全频段实时信号已锁定。",
   },
   ja: {
     ok: "公式ストア・新作グッズの定期チェックが完了しました（最新状態です）",
     fallback: "グッズ一覧を更新しました",
     backTop: "トップへ戻る",
+    fairyEgg: "Fairy：おかえりなさい、プロキシ。新エリー都の信号をロックしました。",
   },
   ko: {
     ok: "공식 스토어 굿즈 신상 정기 점검을 완료했습니다 (최신 상태)",
     fallback: "굿즈 목록을 새로고침했습니다",
     backTop: "맨 위로",
+    fairyEgg: "Fairy: 돌아오신 것을 환영합니다, 로프꾼. 뉴에리두 실시간 신호가 연결되었습니다.",
   },
   en: {
     ok: "Completed official merch drop check (all items are up to date)",
     fallback: "Refreshed official merch catalog",
     backTop: "Back to top",
+    fairyEgg: "Fairy: Welcome back, Proxy. All New Eridu live feeds are locked on.",
   },
 };
 
@@ -102,7 +115,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 2600);
+    const timer = window.setTimeout(() => setToast(null), 2800);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -138,6 +151,13 @@ export const App: React.FC = () => {
     const onHash = () => setActiveTab(getInitialTab());
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  const prefetchTab = useCallback((tab: NavTab) => {
+    if (tab === "feed") void loadFeedView();
+    else if (tab === "events") void loadEventsView();
+    else if (tab === "merch") void loadMerchView();
+    else if (tab === "hub") void loadHubView();
   }, []);
 
   const navigate = useCallback((tab: NavTab) => {
@@ -294,6 +314,27 @@ export const App: React.FC = () => {
     [showToast, t.toastUnwished, t.toastWished]
   );
 
+  const handleImportBackup = useCallback(
+    (data: { bookmarks: string[]; wishlist: string[]; read: string[] }) => {
+      setBookmarks((prev) => {
+        const next = new Set([...prev, ...data.bookmarks]);
+        saveIdSet(storageKeys.bookmarks, next);
+        return next;
+      });
+      setWishlist((prev) => {
+        const next = new Set([...prev, ...data.wishlist]);
+        saveIdSet(storageKeys.wishlist, next);
+        return next;
+      });
+      setReadIds((prev) => {
+        const next = new Set([...prev, ...data.read]);
+        saveIdSet(storageKeys.read, next);
+        return next;
+      });
+    },
+    []
+  );
+
   const handleOpenItem = useCallback((item: NewsItem) => {
     setOpenItem(item);
     setReadIds((prev) => {
@@ -337,6 +378,10 @@ export const App: React.FC = () => {
     [showToast, t]
   );
 
+  const handleEasterEgg = useCallback(() => {
+    showToast(MERCH_CHECK_TOAST[lang].fairyEgg);
+  }, [lang, showToast]);
+
   const localizedEvents = useMemo(
     () => events.map((e) => localizeEvent(e, lang)),
     [events, lang]
@@ -347,10 +392,7 @@ export const App: React.FC = () => {
   );
 
   const liveCount = useMemo(() => news.filter((n) => n.isLiveOfficial).length, [news]);
-  const activeCodeCount = useMemo(
-    () => REDEEM_CODES.filter((c) => c.status !== "expired").length,
-    []
-  );
+  const activeCodeCount = useMemo(() => getActiveRedeemCodes().length, []);
 
   const langCtx = useMemo(() => ({ lang, setLang, t }), [lang, setLang, t]);
 
@@ -359,7 +401,9 @@ export const App: React.FC = () => {
       <TopNav
         activeTab={activeTab}
         onNavigate={navigate}
-        bookmarkCount={bookmarks.size}
+        onPrefetchTab={prefetchTab}
+        onEasterEgg={handleEasterEgg}
+        bookmarkCount={bookmarks.size + wishlist.size}
         activeCodeCount={activeCodeCount}
         liveCount={liveCount}
         isSyncing={isSyncing}
@@ -386,57 +430,70 @@ export const App: React.FC = () => {
           />
         )}
 
-        {activeTab === "feed" && (
-          <FeedView
-            news={news}
-            bookmarks={bookmarks}
-            readIds={readIds}
-            isSyncing={isSyncing}
-            onSync={handleManualSync}
-            onOpenItem={handleOpenItem}
-            onCopyCode={handleCopyCode}
-            onOpenCodes={() => setCodesModalOpen(true)}
-            onToggleBookmark={handleToggleBookmark}
-          />
-        )}
+        <Suspense
+          fallback={
+            <div className="panel" style={{ minHeight: 260, display: "grid", placeItems: "center", color: "var(--text-3)" }}>
+              <span>Loading…</span>
+            </div>
+          }
+        >
+          {activeTab === "feed" && (
+            <FeedView
+              news={news}
+              bookmarks={bookmarks}
+              readIds={readIds}
+              isSyncing={isSyncing}
+              onSync={handleManualSync}
+              onOpenItem={handleOpenItem}
+              onCopyCode={handleCopyCode}
+              onOpenCodes={() => setCodesModalOpen(true)}
+              onToggleBookmark={handleToggleBookmark}
+            />
+          )}
 
-        {activeTab === "events" && (
-          <EventsView
-            events={localizedEvents}
-            initialEventId={pendingEventId}
-            onClearInitialEvent={() => setPendingEventId(null)}
-            onSubmitEvent={handleSubmitEvent}
-            onNotify={showToast}
-          />
-        )}
+          {activeTab === "events" && (
+            <EventsView
+              events={localizedEvents}
+              initialEventId={pendingEventId}
+              onClearInitialEvent={() => setPendingEventId(null)}
+              onSubmitEvent={handleSubmitEvent}
+              onNotify={showToast}
+            />
+          )}
 
-        {activeTab === "merch" && (
-          <MerchView
-            items={localizedMerch}
-            wishlist={wishlist}
-            lastCheckedAt={merchCheckedAt}
-            isChecking={isCheckingMerch}
-            initialMerchId={pendingMerchId}
-            onClearInitialMerch={() => setPendingMerchId(null)}
-            onCheckMerch={handleCheckMerch}
-            onToggleWish={handleToggleWish}
-          />
-        )}
+          {activeTab === "merch" && (
+            <MerchView
+              items={localizedMerch}
+              wishlist={wishlist}
+              lastCheckedAt={merchCheckedAt}
+              isChecking={isCheckingMerch}
+              initialMerchId={pendingMerchId}
+              onClearInitialMerch={() => setPendingMerchId(null)}
+              onCheckMerch={handleCheckMerch}
+              onToggleWish={handleToggleWish}
+            />
+          )}
 
-        {activeTab === "hub" && (
-          <HubView
-            news={news}
-            bookmarks={bookmarks}
-            readIds={readIds}
-            syncedAt={syncedAt}
-            isSyncing={isSyncing}
-            onSync={handleManualSync}
-            onApplyNews={setNews}
-            onOpenItem={handleOpenItem}
-            onToggleBookmark={handleToggleBookmark}
-            onNotify={showToast}
-          />
-        )}
+          {activeTab === "hub" && (
+            <HubView
+              news={news}
+              merch={localizedMerch}
+              bookmarks={bookmarks}
+              wishlist={wishlist}
+              readIds={readIds}
+              syncedAt={syncedAt}
+              isSyncing={isSyncing}
+              onSync={handleManualSync}
+              onApplyNews={setNews}
+              onOpenItem={handleOpenItem}
+              onOpenMerch={handleOpenMerchDirect}
+              onToggleBookmark={handleToggleBookmark}
+              onToggleWish={handleToggleWish}
+              onImportBackup={handleImportBackup}
+              onNotify={showToast}
+            />
+          )}
+        </Suspense>
       </main>
 
       <MobileDock activeTab={activeTab} onNavigate={navigate} />

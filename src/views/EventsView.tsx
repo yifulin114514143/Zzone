@@ -20,6 +20,7 @@ import { EVENT_TYPE_LABELS, useI18n, type AppLang } from "../lib/i18n";
 import type { OfflineEvent, OfflineEventType } from "../industry/types";
 import { isEventPast, partitionAndSortEvents } from "../lib/ranking";
 import { downloadDeadlinesIcs } from "../lib/time";
+import { useBodyScrollLock } from "../lib/useBodyScrollLock";
 import { ImageGallery } from "../components/ImageGallery";
 import { LiveCountdownGrid } from "../components/LiveCountdownGrid";
 import { SourceBadge } from "../components/SourceIcon";
@@ -225,6 +226,8 @@ export const EventsView: React.FC<EventsViewProps> = ({
     if (found) setSelectedEventId(found.id);
     onClearInitialEvent?.();
   }, [initialEventId, events, onClearInitialEvent]);
+
+  useBodyScrollLock(Boolean(selectedEventId || showSubmit));
 
   // Support Escape key to close Event Detail / Submit Modals
   useEffect(() => {

@@ -20,6 +20,8 @@ import { getActiveTheme, saveTheme, type ThemeMode } from "../lib/storage";
 interface TopNavProps {
   activeTab: NavTab;
   onNavigate: (tab: NavTab) => void;
+  onPrefetchTab?: (tab: NavTab) => void;
+  onEasterEgg?: () => void;
   bookmarkCount: number;
   activeCodeCount: number;
   liveCount: number;
@@ -40,6 +42,8 @@ const DESKTOP_TABS: Array<{ id: NavTab; icon: React.ReactNode }> = [
 export const TopNav: React.FC<TopNavProps> = ({
   activeTab,
   onNavigate,
+  onPrefetchTab,
+  onEasterEgg,
   bookmarkCount,
   activeCodeCount,
   liveCount,
@@ -52,6 +56,18 @@ export const TopNav: React.FC<TopNavProps> = ({
   const [scrolled, setScrolled] = useState(false);
   const [scrollPct, setScrollPct] = useState(0);
   const themeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const brandClicksRef = useRef<number[]>([]);
+
+  const handleBrandClick = useCallback(() => {
+    onNavigate("home");
+    const now = Date.now();
+    const recent = [...brandClicksRef.current.filter((ts) => now - ts < 1800), now];
+    brandClicksRef.current = recent;
+    if (recent.length >= 5) {
+      brandClicksRef.current = [];
+      onEasterEgg?.();
+    }
+  }, [onNavigate, onEasterEgg]);
 
   // Zero-React-rerender, zero-snapshot-freeze instant theme toggle (pure CSS drives icon rotation + smooth surface fade)
   const handleToggleThemeClick = useCallback(() => {
@@ -140,7 +156,7 @@ export const TopNav: React.FC<TopNavProps> = ({
           <button
             type="button"
             className="brand-btn"
-            onClick={() => onNavigate("home")}
+            onClick={handleBrandClick}
             aria-label="Zzone Home"
           >
             <span className="anby-app-icon">
@@ -179,6 +195,8 @@ export const TopNav: React.FC<TopNavProps> = ({
                 }}
                 type="button"
                 className={`nav-pill ${activeTab === id ? "active" : ""}`}
+                onMouseEnter={() => onPrefetchTab?.(id)}
+                onFocus={() => onPrefetchTab?.(id)}
                 onClick={() => onNavigate(id)}
               >
                 <span className="nav-pill-icon" aria-hidden="true">

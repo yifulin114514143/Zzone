@@ -34,6 +34,7 @@ import {
   type AppLang,
 } from "../lib/i18n";
 import { partitionAndSortMerch } from "../lib/ranking";
+import { useBodyScrollLock } from "../lib/useBodyScrollLock";
 import { formatHM, formatSlashMD, getCountdown } from "../lib/time";
 import { ImageGallery } from "../components/ImageGallery";
 import { SourceBadge } from "../components/SourceIcon";
@@ -415,6 +416,8 @@ export const MerchView: React.FC<MerchViewProps> = ({
     () => (selectedId ? items.find((m) => m.id === selectedId) ?? null : null),
     [items, selectedId]
   );
+
+  useBodyScrollLock(Boolean(selectedId));
 
   // Support ESC key to close detail modal
   useEffect(() => {

@@ -5,6 +5,7 @@ const READ_KEY = "zz:read";
 const WISHLIST_KEY = "zz:merch-wishlist";
 const THEME_KEY = "zz:theme";
 const LANG_KEY = "zz:lang";
+const RECENT_SEARCH_KEY = "zz:recent-searches";
 
 export type ThemeMode = "dark" | "light";
 
@@ -104,8 +105,85 @@ export function saveIdSet(key: string, set: Set<string>) {
   }
 }
 
+export function loadRecentSearches(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCH_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr)
+      ? arr
+          .map((x) => String(x).trim())
+          .filter(Boolean)
+          .slice(0, 6)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveRecentSearches(list: string[]) {
+  try {
+    const dedup = Array.from(new Set(list.map((s) => s.trim()).filter(Boolean))).slice(0, 6);
+    localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(dedup));
+  } catch {
+    // ignore
+  }
+}
+
+export interface UserDataBackup {
+  app: "zzone";
+  version: 1;
+  exportedAt: string;
+  bookmarks: string[];
+  wishlist: string[];
+  read: string[];
+}
+
+export function createUserDataBackup(
+  bookmarks: Set<string>,
+  wishlist: Set<string>,
+  read: Set<string>
+): UserDataBackup {
+  return {
+    app: "zzone",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    bookmarks: [...bookmarks],
+    wishlist: [...wishlist],
+    read: [...read],
+  };
+}
+
+export function parseUserDataBackup(rawText: string): {
+  bookmarks: string[];
+  wishlist: string[];
+  read: string[];
+} | null {
+  try {
+    const parsed = JSON.parse(rawText);
+    if (!parsed || typeof parsed !== "object") return null;
+    const toList = (v: unknown) =>
+      Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean) : [];
+    const bookmarks = toList(parsed.bookmarks);
+    const wishlist = toList(parsed.wishlist);
+    const read = toList(parsed.read);
+    if (
+      parsed.app !== "zzone" &&
+      bookmarks.length === 0 &&
+      wishlist.length === 0 &&
+      read.length === 0
+    ) {
+      return null;
+    }
+    return { bookmarks, wishlist, read };
+  } catch {
+    return null;
+  }
+}
+
 export const storageKeys = {
   bookmarks: BOOKMARKS_KEY,
   read: READ_KEY,
   wishlist: WISHLIST_KEY,
+  recentSearches: RECENT_SEARCH_KEY,
 };

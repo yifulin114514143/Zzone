@@ -1,20 +1,25 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarHeart,
+  Clock,
   Copy,
   Flame,
   Newspaper,
+  Radio,
   Search,
   ShoppingBag,
   Sparkles,
   Ticket,
+  Trash2,
   X,
 } from "lucide-react";
-import { REDEEM_CODES } from "../industry/codes";
+import { getResolvedRedeemCodes } from "../industry/codes";
 import { localizeCode } from "../industry/localizedData";
 import type { MerchItem, NewsItem, OfflineEvent } from "../industry/types";
-import { useI18n } from "../lib/i18n";
+import { useI18n, type AppLang } from "../lib/i18n";
+import { loadRecentSearches, saveRecentSearches } from "../lib/storage";
 import { formatSlashMD } from "../lib/time";
+import { useBodyScrollLock } from "../lib/useBodyScrollLock";
 
 interface GlobalSearchModalProps {
   open: boolean;
@@ -28,6 +33,61 @@ interface GlobalSearchModalProps {
   onCopyCode: (code: string) => void;
 }
 
+type FlatResultItem =
+  | { kind: "event"; id: string; data: OfflineEvent }
+  | { kind: "merch"; id: string; data: MerchItem }
+  | { kind: "news"; id: string; data: NewsItem }
+  | { kind: "code"; id: string; code: string; expired: boolean };
+
+const SEARCH_EXTRA_COPY: Record<
+  AppLang,
+  {
+    recentTitle: string;
+    clearRecent: string;
+    navHint: string;
+    expiredBadge: string;
+    fairyTitle: string;
+    fairyBody: (n: number, e: number, m: number) => string;
+  }
+> = {
+  zh: {
+    recentTitle: "最近搜索",
+    clearRecent: "清空",
+    navHint: "↑↓ 选择 · Enter 直达 · ESC 关闭",
+    expiredBadge: "已过期",
+    fairyTitle: "Fairy · 绳网加密回执",
+    fairyBody: (n, e, m) =>
+      `主人，法厄同信号校准完毕。当前实时监听 ${n} 条官宣资讯、${e} 场线下/同人活动与 ${m} 款官方及联动周边。祝您在新艾利都探索愉快。`,
+  },
+  ja: {
+    recentTitle: "最近の検索",
+    clearRecent: "クリア",
+    navHint: "↑↓ 選択 · Enter 決定 · ESC 閉じる",
+    expiredBadge: "期限切れ",
+    fairyTitle: "Fairy · インターノット暗号応答",
+    fairyBody: (n, e, m) =>
+      `マスター、パエトーン信号の校正が完了しました。現在、公式ニュース ${n} 件・イベント ${e} 件・グッズ ${m} 点をリアルタイム監視中です。`,
+  },
+  ko: {
+    recentTitle: "최근 검색",
+    clearRecent: "지우기",
+    navHint: "↑↓ 이동 · Enter 열기 · ESC 닫기",
+    expiredBadge: "만료됨",
+    fairyTitle: "Fairy · 인터노트 암호 회신",
+    fairyBody: (n, e, m) =>
+      `마스터, 파에톤 신호 보정이 완료되었습니다. 현재 공식 소식 ${n}건, 행사 ${e}건, 굿즈 ${m}종을 실시간 추적 중입니다.`,
+  },
+  en: {
+    recentTitle: "Recent Searches",
+    clearRecent: "Clear",
+    navHint: "↑↓ Select · Enter Open · ESC Close",
+    expiredBadge: "Expired",
+    fairyTitle: "Fairy · Inter-Knot Signal Ack",
+    fairyBody: (n, e, m) =>
+      `Master, Phaethon signal calibrated. Tracking ${n} official posts, ${e} events, and ${m} merch items live across New Eridu.`,
+  },
+};
+
 export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   open,
   news,
@@ -40,7 +100,10 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   onCopyCode,
 }) => {
   const { lang, t } = useI18n();
+  const extra = SEARCH_EXTRA_COPY[lang];
   const [query, setQuery] = useState("");
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
+  const [activeIndex, setActiveIndex] = useState(-1);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiSummary, setAiSummary] = useState<{
     query: string;
@@ -51,29 +114,33 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   } | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const rowRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  useBodyScrollLock(open);
 
   useEffect(() => {
     setAiError(null);
+    setActiveIndex(-1);
   }, [query, lang]);
 
-  useEffect(() => {
-    if (!open) return;
-    const timer = window.setTimeout(() => {
-      inputRef.current?.focus();
-    }, 40);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open, onClose]);
+  const recordSearch = useCallback((term: string) => {
+    const clean = term.trim();
+    if (!clean) return;
+    setRecentSearches((prev) => {
+      const next = [clean, ...prev.filter((x) => x.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
+      saveRecentSearches(next);
+      return next;
+    });
+  }, []);
 
   const localizedCodes = useMemo(
-    () => REDEEM_CODES.map((c) => localizeCode(c, lang)),
-    [lang]
+    () => getResolvedRedeemCodes().map((c) => localizeCode(c, lang)),
+    [lang, open]
+  );
+
+  const isFairyEasterEgg = useMemo(
+    () => /^(fairy|法厄同|phaethon|邦布|bangboo|绳网暗号|eous|伊埃斯)$/i.test(query.trim()),
+    [query]
   );
 
   const results = useMemo(() => {
@@ -93,43 +160,110 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
       return tokens.every((tk) => lower.includes(tk));
     };
 
+    const matchedCodes = localizedCodes
+      .filter((c) =>
+        matches(`兑换码 交換コード 리딤코드 code codes polychrome 菲林 ${c.code} ${c.rewards} ${c.note} ${c.regionLabel}`)
+      )
+      .sort((a, b) => Number(a.status === "expired") - Number(b.status === "expired"));
+
     return {
       news: news
-        .filter((n) =>
-          matches(`${n.title} ${n.summary} ${n.tags.join(" ")} ${n.source}`)
-        )
+        .filter((n) => matches(`${n.title} ${n.summary} ${n.tags.join(" ")} ${n.source}`))
         .slice(0, 6),
       events: events
         .filter((e) =>
-          matches(
-            `${e.title} ${e.subtitle} ${e.city} ${e.venue} ${e.organizer} ${e.highlights.join(" ")}`
-          )
+          matches(`${e.title} ${e.subtitle} ${e.city} ${e.venue} ${e.organizer} ${e.highlights.join(" ")}`)
         )
         .slice(0, 4),
       merch: merch
         .filter((m) =>
-          matches(
-            `${m.name} ${m.series} ${m.characterOrFaction} ${m.summary} ${m.channels.join(" ")}`
-          )
+          matches(`${m.name} ${m.series} ${m.characterOrFaction} ${m.summary} ${m.channels.join(" ")}`)
         )
         .slice(0, 6),
-      codes: localizedCodes.filter((c) =>
-        matches(`兑换码 交換コード 리딤코드 code codes polychrome 菲林 ${c.code} ${c.rewards} ${c.note} ${c.regionLabel}`)
-      ),
+      codes: matchedCodes,
     };
   }, [query, news, events, merch, localizedCodes]);
 
+  const flatItems = useMemo<FlatResultItem[]>(() => {
+    const list: FlatResultItem[] = [];
+    for (const ev of results.events) list.push({ kind: "event", id: `ev:${ev.id}`, data: ev });
+    for (const m of results.merch) list.push({ kind: "merch", id: `m:${m.id}`, data: m });
+    for (const n of results.news) list.push({ kind: "news", id: `n:${n.id}`, data: n });
+    for (const c of results.codes) {
+      list.push({ kind: "code", id: `c:${c.code}`, code: c.code, expired: c.status === "expired" });
+    }
+    return list;
+  }, [results]);
+
+  const executeItem = useCallback(
+    (item: FlatResultItem) => {
+      recordSearch(query);
+      if (item.kind === "event") {
+        onClose();
+        onSelectEvent(item.data);
+      } else if (item.kind === "merch") {
+        onClose();
+        onSelectMerch(item.data);
+      } else if (item.kind === "news") {
+        onClose();
+        onSelectNews(item.data);
+      } else if (item.kind === "code") {
+        onCopyCode(item.code);
+        onClose();
+      }
+    },
+    [query, recordSearch, onClose, onSelectEvent, onSelectMerch, onSelectNews, onCopyCode]
+  );
+
+  // Focus input and reset selection only when the modal opens
+  useEffect(() => {
+    if (!open) return;
+    setActiveIndex(-1);
+    const timer = window.setTimeout(() => {
+      inputRef.current?.focus();
+    }, 40);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  // Keyboard navigation across flattened search results (ArrowDown / ArrowUp / Enter / Escape)
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (flatItems.length === 0) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActiveIndex((prev) => (prev + 1) % flatItems.length);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActiveIndex((prev) => (prev <= 0 ? flatItems.length - 1 : prev - 1));
+      } else if (e.key === "Enter" && activeIndex >= 0 && activeIndex < flatItems.length) {
+        e.preventDefault();
+        executeItem(flatItems[activeIndex]);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose, flatItems, activeIndex, executeItem]);
+
+  useEffect(() => {
+    if (activeIndex < 0 || activeIndex >= flatItems.length) return;
+    const key = flatItems[activeIndex].id;
+    rowRefs.current[key]?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex, flatItems]);
+
   if (!open) return null;
 
-  const totalHits =
-    results.news.length +
-    results.events.length +
-    results.merch.length +
-    results.codes.length;
+  const totalHits = flatItems.length;
+  const activeKey = activeIndex >= 0 && activeIndex < flatItems.length ? flatItems[activeIndex].id : null;
 
   const handleAskAiSummary = async () => {
     const q = query.trim();
     if (!q || aiLoading) return;
+    recordSearch(q);
     setAiLoading(true);
     setAiError(null);
     try {
@@ -222,7 +356,42 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
 
         <div className="modal-body" style={{ padding: "18px 22px 24px", gap: 18 }}>
           {!query.trim() && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              {recentSearches.length > 0 && (
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <div className="search-group-title">
+                      <Clock size={13} color="var(--text-3)" />
+                      {extra.recentTitle}
+                    </div>
+                    <button
+                      type="button"
+                      className="ghost-link"
+                      style={{ fontSize: 11.5, padding: "2px 6px" }}
+                      onClick={() => {
+                        setRecentSearches([]);
+                        saveRecentSearches([]);
+                      }}
+                    >
+                      <Trash2 size={11.5} /> {extra.clearRecent}
+                    </button>
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+                    {recentSearches.map((kw) => (
+                      <button
+                        key={kw}
+                        type="button"
+                        className="chip"
+                        onClick={() => setQuery(kw)}
+                      >
+                        <Clock size={11.5} color="var(--text-3)" />
+                        {kw}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div>
                 <div className="search-group-title">
                   <Flame size={13} color="var(--brand-text)" />
@@ -256,12 +425,23 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                 }}
               >
                 <span>{t.searchTip}</span>
-                <span className="mono">⌘K / Ctrl+K / /</span>
+                <span className="mono">{extra.navHint}</span>
               </div>
             </div>
           )}
 
-          {query.trim() && totalHits === 0 && (
+          {isFairyEasterEgg && (
+            <div className="fairy-ack-card" role="status">
+              <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12.5, fontWeight: 800, color: "var(--sky)" }}>
+                <Radio size={14} /> {extra.fairyTitle}
+              </div>
+              <div style={{ fontSize: 13, color: "var(--text-2)", lineHeight: 1.6 }}>
+                {extra.fairyBody(news.length, events.length, merch.length)}
+              </div>
+            </div>
+          )}
+
+          {query.trim() && totalHits === 0 && !isFairyEasterEgg && (
             <div style={{ textAlign: "center", padding: "36px 12px", color: "var(--text-3)" }}>
               <div style={{ fontSize: 15, fontWeight: 700, color: "var(--text-2)" }}>
                 {t.noSearchHits(query)}
@@ -320,26 +500,31 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                     {t.groupEvents} ({results.events.length})
                   </div>
                   <div className="search-result-list">
-                    {results.events.map((ev) => (
-                      <button
-                        key={ev.id}
-                        type="button"
-                        className="search-result-row"
-                        onClick={() => {
-                          onClose();
-                          onSelectEvent(ev);
-                        }}
-                      >
-                        <img src={ev.coverUrl} alt={ev.title} className="search-row-thumb" />
-                        <div className="search-row-main">
-                          <strong>{ev.title}</strong>
-                          <span className="search-row-sub">
-                            {ev.city} · {ev.dateRange} · {ev.venue}
-                          </span>
-                        </div>
-                        <span className="search-row-action">{t.actionPhotos}</span>
-                      </button>
-                    ))}
+                    {results.events.map((ev) => {
+                      const rowKey = `ev:${ev.id}`;
+                      const idx = flatItems.findIndex((x) => x.id === rowKey);
+                      return (
+                        <button
+                          key={ev.id}
+                          ref={(el) => {
+                            rowRefs.current[rowKey] = el;
+                          }}
+                          type="button"
+                          className={`search-result-row ${activeKey === rowKey ? "is-active" : ""}`}
+                          onMouseEnter={() => setActiveIndex(idx)}
+                          onClick={() => executeItem({ kind: "event", id: rowKey, data: ev })}
+                        >
+                          <img src={ev.coverUrl} alt={ev.title} className="search-row-thumb" />
+                          <div className="search-row-main">
+                            <strong>{ev.title}</strong>
+                            <span className="search-row-sub">
+                              {ev.city} · {ev.dateRange} · {ev.venue}
+                            </span>
+                          </div>
+                          <span className="search-row-action">{t.actionPhotos}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -351,43 +536,48 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                     {t.groupMerch} ({results.merch.length})
                   </div>
                   <div className="search-result-list">
-                    {results.merch.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        className="search-result-row"
-                        onClick={() => {
-                          onClose();
-                          onSelectMerch(m);
-                        }}
-                      >
-                        <img src={m.coverUrl} alt={m.name} className="search-row-thumb" />
-                        <div className="search-row-main">
-                          <strong>{m.name}</strong>
-                          <span className="search-row-sub">
-                            {m.merchLine === "collab"
-                              ? lang === "zh"
-                                ? "品牌联动"
+                    {results.merch.map((m) => {
+                      const rowKey = `m:${m.id}`;
+                      const idx = flatItems.findIndex((x) => x.id === rowKey);
+                      return (
+                        <button
+                          key={m.id}
+                          ref={(el) => {
+                            rowRefs.current[rowKey] = el;
+                          }}
+                          type="button"
+                          className={`search-result-row ${activeKey === rowKey ? "is-active" : ""}`}
+                          onMouseEnter={() => setActiveIndex(idx)}
+                          onClick={() => executeItem({ kind: "merch", id: rowKey, data: m })}
+                        >
+                          <img src={m.coverUrl} alt={m.name} className="search-row-thumb" />
+                          <div className="search-row-main">
+                            <strong>{m.name}</strong>
+                            <span className="search-row-sub">
+                              {m.merchLine === "collab"
+                                ? lang === "zh"
+                                  ? "品牌联动"
+                                  : lang === "ja"
+                                  ? "コラボ"
+                                  : lang === "ko"
+                                  ? "콜라보"
+                                  : "Collab"
+                                : lang === "zh"
+                                ? "游戏周边"
                                 : lang === "ja"
-                                ? "コラボ"
+                                ? "公式グッズ"
                                 : lang === "ko"
-                                ? "콜라보"
-                                : "Collab"
-                              : lang === "zh"
-                              ? "游戏周边"
-                              : lang === "ja"
-                              ? "公式グッズ"
-                              : lang === "ko"
-                              ? "공식 굿즈"
-                              : "Game Merch"}
-                            {" · "}
-                            {m.series} · {m.priceText}
-                            {m.gallery.length > 1 ? ` · ${t.photosCount(m.gallery.length)}` : ""}
-                          </span>
-                        </div>
-                        <span className="search-row-action">{t.actionDetail}</span>
-                      </button>
-                    ))}
+                                ? "공식 굿즈"
+                                : "Game Merch"}
+                              {" · "}
+                              {m.series} · {m.priceText}
+                              {m.gallery.length > 1 ? ` · ${t.photosCount(m.gallery.length)}` : ""}
+                            </span>
+                          </div>
+                          <span className="search-row-action">{t.actionDetail}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -399,28 +589,33 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                     {t.groupNews} ({results.news.length})
                   </div>
                   <div className="search-result-list">
-                    {results.news.map((n) => (
-                      <button
-                        key={n.id}
-                        type="button"
-                        className="search-result-row"
-                        onClick={() => {
-                          onClose();
-                          onSelectNews(n);
-                        }}
-                      >
-                        {n.coverUrl && (
-                          <img src={n.coverUrl} alt={n.title} className="search-row-thumb" />
-                        )}
-                        <div className="search-row-main">
-                          <strong>{n.title}</strong>
-                          <span className="search-row-sub">
-                            {n.source} · {formatSlashMD(n.publishedAt)}
-                          </span>
-                        </div>
-                        <span className="search-row-action">{t.actionRead}</span>
-                      </button>
-                    ))}
+                    {results.news.map((n) => {
+                      const rowKey = `n:${n.id}`;
+                      const idx = flatItems.findIndex((x) => x.id === rowKey);
+                      return (
+                        <button
+                          key={n.id}
+                          ref={(el) => {
+                            rowRefs.current[rowKey] = el;
+                          }}
+                          type="button"
+                          className={`search-result-row ${activeKey === rowKey ? "is-active" : ""}`}
+                          onMouseEnter={() => setActiveIndex(idx)}
+                          onClick={() => executeItem({ kind: "news", id: rowKey, data: n })}
+                        >
+                          {n.coverUrl && (
+                            <img src={n.coverUrl} alt={n.title} className="search-row-thumb" />
+                          )}
+                          <div className="search-row-main">
+                            <strong>{n.title}</strong>
+                            <span className="search-row-sub">
+                              {n.source} · {formatSlashMD(n.publishedAt)}
+                            </span>
+                          </div>
+                          <span className="search-row-action">{t.actionRead}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -432,32 +627,67 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                     {t.groupCodes} ({results.codes.length})
                   </div>
                   <div className="search-result-list">
-                    {results.codes.map((c) => (
-                      <button
-                        key={c.code}
-                        type="button"
-                        className="search-result-row"
-                        onClick={() => {
-                          onCopyCode(c.code);
-                          onClose();
-                        }}
-                      >
-                        <div className="search-row-main">
-                          <strong className="mono" style={{ color: "var(--brand-text)" }}>
-                            {c.code}
-                          </strong>
-                          <span className="search-row-sub">
-                            {c.rewards} · {c.regionLabel}
+                    {results.codes.map((c) => {
+                      const rowKey = `c:${c.code}`;
+                      const idx = flatItems.findIndex((x) => x.id === rowKey);
+                      const isExpired = c.status === "expired";
+                      return (
+                        <button
+                          key={c.code}
+                          ref={(el) => {
+                            rowRefs.current[rowKey] = el;
+                          }}
+                          type="button"
+                          className={`search-result-row ${activeKey === rowKey ? "is-active" : ""}`}
+                          style={isExpired ? { opacity: 0.56 } : undefined}
+                          onMouseEnter={() => setActiveIndex(idx)}
+                          onClick={() =>
+                            executeItem({ kind: "code", id: rowKey, code: c.code, expired: isExpired })
+                          }
+                        >
+                          <div className="search-row-main">
+                            <strong
+                              className="mono"
+                              style={{
+                                color: isExpired ? "var(--text-3)" : "var(--brand-text)",
+                                textDecoration: isExpired ? "line-through" : "none",
+                              }}
+                            >
+                              {c.code}
+                            </strong>
+                            <span className="search-row-sub">
+                              {c.rewards} · {c.regionLabel}
+                            </span>
+                          </div>
+                          <span className="search-row-action">
+                            {isExpired ? (
+                              extra.expiredBadge
+                            ) : (
+                              <>
+                                <Copy size={12} /> {t.actionCopy}
+                              </>
+                            )}
                           </span>
-                        </div>
-                        <span className="search-row-action">
-                          <Copy size={12} /> {t.actionCopy}
-                        </span>
-                      </button>
-                    ))}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
+
+              <div
+                className="mono"
+                style={{
+                  fontSize: 11,
+                  color: "var(--text-3)",
+                  paddingTop: 8,
+                  borderTop: "1px solid var(--border)",
+                  display: "flex",
+                  justifyContent: "flex-end",
+                }}
+              >
+                {extra.navHint}
+              </div>
             </div>
           )}
         </div>

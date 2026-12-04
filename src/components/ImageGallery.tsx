@@ -11,6 +11,7 @@ import {
   ZoomIn,
 } from "lucide-react";
 import { useI18n } from "../lib/i18n";
+import { useBodyScrollLock } from "../lib/useBodyScrollLock";
 
 interface ImageGalleryProps {
   images: string[];
@@ -48,6 +49,8 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({ images, alt }) => {
     setVisibleSections(1);
     setExpandAll(false);
   }, [active, idx]);
+
+  useBodyScrollLock(zoomed);
 
   // Lightbox keyboard navigation: Escape closes lightbox only (not parent modal), ArrowLeft/Right switch photos
   useEffect(() => {

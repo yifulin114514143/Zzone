@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, Copy, ExternalLink, Ticket, X } from "lucide-react";
-import { REDEEM_CODES } from "../industry/codes";
+import { getActiveRedeemCodes, getExpiredRedeemCodes } from "../industry/codes";
 import { localizeCode } from "../industry/localizedData";
 import { useI18n } from "../lib/i18n";
 import { formatSlashMD } from "../lib/time";
+import { useBodyScrollLock } from "../lib/useBodyScrollLock";
 
 interface RedeemCodesStripProps {
   onCopyCode: (code: string) => void;
@@ -25,9 +26,7 @@ export const RedeemCodesStrip: React.FC<RedeemCodesStripProps> = ({
     []
   );
 
-  const activeCodes = REDEEM_CODES.filter((c) => c.status !== "expired").map((c) =>
-    localizeCode(c, lang)
-  );
+  const activeCodes = getActiveRedeemCodes().map((c) => localizeCode(c, lang));
   if (activeCodes.length === 0) return null;
 
   const handleCopy = (code: string) => {
@@ -104,6 +103,8 @@ export const RedeemCodesModal: React.FC<RedeemCodesModalProps> = ({
     []
   );
 
+  useBodyScrollLock(open);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -127,12 +128,8 @@ export const RedeemCodesModal: React.FC<RedeemCodesModalProps> = ({
     }, 1600);
   };
 
-  const activeCodes = REDEEM_CODES.filter((c) => c.status !== "expired").map((c) =>
-    localizeCode(c, lang)
-  );
-  const expiredCodes = REDEEM_CODES.filter((c) => c.status === "expired").map((c) =>
-    localizeCode(c, lang)
-  );
+  const activeCodes = getActiveRedeemCodes().map((c) => localizeCode(c, lang));
+  const expiredCodes = getExpiredRedeemCodes().map((c) => localizeCode(c, lang));
 
   return (
     <div

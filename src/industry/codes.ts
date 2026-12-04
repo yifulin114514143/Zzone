@@ -34,3 +34,35 @@ export const REDEEM_CODES: RedeemCode[] = [
     note: "3.4 前瞻特别节目 300 菲林限时口令（官方已于 11/22 23:59 截止，归档备查）。",
   },
 ];
+
+/**
+ * Dynamically resolve live status based on real expiresAt timestamp so expired codes
+ * automatically drop into the archive instead of remaining stale in active lists.
+ */
+export function getEffectiveCodeStatus(
+  code: RedeemCode,
+  nowMs = Date.now()
+): RedeemCode["status"] {
+  if (code.status === "expired") return "expired";
+  if (!code.expiresAt || code.expiresAt === "PERMANENT") return "active";
+  const expMs = new Date(code.expiresAt).getTime();
+  if (Number.isNaN(expMs)) return code.status;
+  if (expMs <= nowMs) return "expired";
+  if (expMs - nowMs <= 72 * 3600 * 1000) return "expiring";
+  return "active";
+}
+
+export function getResolvedRedeemCodes(nowMs = Date.now()): RedeemCode[] {
+  return REDEEM_CODES.map((c) => ({
+    ...c,
+    status: getEffectiveCodeStatus(c, nowMs),
+  }));
+}
+
+export function getActiveRedeemCodes(nowMs = Date.now()): RedeemCode[] {
+  return getResolvedRedeemCodes(nowMs).filter((c) => c.status !== "expired");
+}
+
+export function getExpiredRedeemCodes(nowMs = Date.now()): RedeemCode[] {
+  return getResolvedRedeemCodes(nowMs).filter((c) => c.status === "expired");
+}

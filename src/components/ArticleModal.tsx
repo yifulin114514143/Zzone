@@ -4,6 +4,7 @@ import { CATEGORY_META } from "../industry/site";
 import type { NewsItem } from "../industry/types";
 import { CAT_LABELS, useI18n } from "../lib/i18n";
 import { formatHM, formatSlashMD } from "../lib/time";
+import { useBodyScrollLock } from "../lib/useBodyScrollLock";
 import { ImageGallery } from "./ImageGallery";
 import { SourceBadge } from "./SourceIcon";
 
@@ -40,6 +41,8 @@ export const ArticleModal: React.FC<ArticleModalProps> = ({
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [progress, setProgress] = useState(0);
   const [largeFont, setLargeFont] = useState(false);
+
+  useBodyScrollLock(Boolean(item));
 
   useEffect(() => {
     if (!item) return;

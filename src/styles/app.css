@@ -3308,3 +3308,57 @@
     padding-right: 11px;
   }
 }
+
+/* ---- v4.1 Polish: Hover-Pause Hero Progress, Live Status Countdown, Search Keyboard Active, Hub Live Pill & Fairy Ack ---- */
+.hero-stage.is-paused .hero-dot-fill {
+  animation-play-state: paused;
+}
+
+.cd-live-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 58px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-border);
+  color: var(--brand-text);
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.cd-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand);
+  flex-shrink: 0;
+}
+
+.search-result-row.is-active {
+  border-color: var(--brand-border);
+  background: var(--surface-hover);
+}
+
+.fairy-ack-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--sky-soft);
+  border: 1px solid var(--sky-border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.hub-live-count-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+}
