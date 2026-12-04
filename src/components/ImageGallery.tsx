@@ -36,11 +36,36 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({ images, alt }) => {
   const [stageWidth, setStageWidth] = useState(740);
 
   const active = list[idx % Math.max(1, list.length)] || "";
+  const firstImageKey = list[0] || "";
+
+  // Reset gallery index whenever switching to a different item/gallery
+  useEffect(() => {
+    setIdx(0);
+    setZoomed(false);
+  }, [firstImageKey]);
 
   useEffect(() => {
     setVisibleSections(1);
     setExpandAll(false);
   }, [active, idx]);
+
+  // Lightbox keyboard navigation: Escape closes lightbox only (not parent modal), ArrowLeft/Right switch photos
+  useEffect(() => {
+    if (!zoomed) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        setZoomed(false);
+      } else if (e.key === "ArrowLeft" && list.length > 1) {
+        setIdx((i) => (i - 1 + list.length) % list.length);
+      } else if (e.key === "ArrowRight" && list.length > 1) {
+        setIdx((i) => (i + 1) % list.length);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [zoomed, list.length]);
 
   useEffect(() => {
     const updateWidth = () => {

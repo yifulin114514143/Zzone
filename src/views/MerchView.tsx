@@ -485,9 +485,18 @@ export const MerchView: React.FC<MerchViewProps> = ({
 
   const gamePartition = useMemo(() => partitionAndSortMerch(gameItems), [gameItems]);
   const collabPartition = useMemo(() => partitionAndSortMerch(collabItems), [collabItems]);
+  const allPartition = useMemo(() => partitionAndSortMerch(items), [items]);
 
-  const { active: allActiveMerch, archived: allArchivedMerch } =
-    merchLine === "game" ? gamePartition : collabPartition;
+  // When Wishlist filter is active, aggregate across BOTH Game Merch & Brand Collabs (and active + archive)
+  // so clicking "心愿单 (N)" always shows all N wished items instead of showing empty on another track.
+  const { active: allActiveMerch, archived: allArchivedMerch } = onlyWish
+    ? {
+        active: [...allPartition.active, ...allPartition.archived].filter((m) => wishlist.has(m.id)),
+        archived: [] as MerchItem[],
+      }
+    : merchLine === "game"
+    ? gamePartition
+    : collabPartition;
 
   const normalizedTerms = useMemo(
     () =>
@@ -814,7 +823,17 @@ export const MerchView: React.FC<MerchViewProps> = ({
             type="button"
             className={`wish-btn ${onlyWish ? "wished" : ""}`}
             style={{ height: 34, padding: "0 13px" }}
-            onClick={() => setOnlyWish((v) => !v)}
+            onClick={() => {
+              setOnlyWish((v) => {
+                const next = !v;
+                if (next) {
+                  setTabMode("active");
+                  setCategory("all");
+                  setRegionFilter("all");
+                }
+                return next;
+              });
+            }}
           >
             <Heart size={13.5} fill={onlyWish ? "currentColor" : "none"} />
             {t.wishOnly(wishlist.size)}

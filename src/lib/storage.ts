@@ -38,16 +38,50 @@ export function loadTheme(): ThemeMode {
   return "dark";
 }
 
-export function saveTheme(theme: ThemeMode) {
-  try {
-    localStorage.setItem(THEME_KEY, theme);
-  } catch {
-    // ignore
+let themePersistTimer: number | null = null;
+
+export function getActiveTheme(): ThemeMode {
+  const attr = document.documentElement.getAttribute("data-theme");
+  if (attr === "light" || attr === "dark") return attr;
+  return loadTheme();
+}
+
+export function saveTheme(theme: ThemeMode, immediatePersist = false) {
+  if (document.documentElement.getAttribute("data-theme") !== theme) {
+    document.documentElement.setAttribute("data-theme", theme);
   }
-  document.documentElement.setAttribute("data-theme", theme);
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) {
-    meta.setAttribute("content", theme === "dark" ? "#0b0c11" : "#f6f7fa");
+
+  const commitSideEffects = () => {
+    try {
+      if (localStorage.getItem(THEME_KEY) !== theme) {
+        localStorage.setItem(THEME_KEY, theme);
+      }
+    } catch {
+      // ignore
+    }
+    if (document.documentElement.style.colorScheme !== theme) {
+      document.documentElement.style.colorScheme = theme;
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const targetColor = theme === "dark" ? "#0b0c11" : "#f6f7fa";
+    if (meta && meta.getAttribute("content") !== targetColor) {
+      meta.setAttribute("content", targetColor);
+    }
+  };
+
+  if (themePersistTimer !== null) {
+    window.clearTimeout(themePersistTimer);
+    themePersistTimer = null;
+  }
+
+  if (immediatePersist) {
+    commitSideEffects();
+  } else {
+    // Debounce disk I/O and macOS browser titlebar theme-color repaint during rapid clicks
+    themePersistTimer = window.setTimeout(() => {
+      themePersistTimer = null;
+      commitSideEffects();
+    }, 180);
   }
 }
 

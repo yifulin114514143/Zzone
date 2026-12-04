@@ -226,6 +226,18 @@ export const EventsView: React.FC<EventsViewProps> = ({
     onClearInitialEvent?.();
   }, [initialEventId, events, onClearInitialEvent]);
 
+  // Support Escape key to close Event Detail / Submit Modals
+  useEffect(() => {
+    if (!selectedEventId && !showSubmit) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (showSubmit) setShowSubmit(false);
+      else if (selectedEventId) setSelectedEventId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedEventId, showSubmit]);
+
   const [formTitle, setFormTitle] = useState("");
   const [formCity, setFormCity] = useState("");
   const [formVenue, setFormVenue] = useState("");
@@ -342,8 +354,14 @@ export const EventsView: React.FC<EventsViewProps> = ({
     onNotify(modalCopy.submittedOk);
   };
 
-  const officialCount = allActiveEvents.filter((e) => e.official).length;
-  const fanCount = allActiveEvents.filter((e) => !e.official).length;
+  const currentStatusList = statusFilter === "active" ? allActiveEvents : allPastEvents;
+  const officialCount = currentStatusList.filter((e) => e.official).length;
+  const fanCount = currentStatusList.filter((e) => !e.official).length;
+  const isFesFeatured = featuredEvent?.id === "ev-hz-fes-2026";
+  const featuredCountdownTarget =
+    featuredEvent && Date.now() < new Date(featuredEvent.startAt).getTime()
+      ? featuredEvent.startAt
+      : featuredEvent?.endAt || featuredEvent?.startAt || "";
 
   const renderEventCard = (ev: OfflineEvent, isPastCard = false) => {
     return (
@@ -546,24 +564,23 @@ export const EventsView: React.FC<EventsViewProps> = ({
           <div
             className="panel"
             style={{
-              background: "var(--glass)",
-              backdropFilter: "blur(14px)",
+              background: "var(--surface)",
               display: "flex",
               flexDirection: "column",
               gap: 12,
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
               <span style={{ fontSize: 12.5, fontWeight: 800, color: "var(--brand-text)" }}>
-                {t.fesCountdownLabel}
+                {isFesFeatured ? t.fesCountdownLabel : `${featuredEvent.city} · ${t.dualCountdownTitle}`}
               </span>
               <span className="mono" style={{ fontSize: 11, color: "var(--text-3)" }}>
-                11/27 09:30
+                {featuredEvent.dateRange}
               </span>
             </div>
-            <LiveCountdownGrid targetIso={featuredEvent.startAt} />
+            <LiveCountdownGrid targetIso={featuredCountdownTarget} />
             <div style={{ fontSize: 12, color: "var(--text-2)", lineHeight: 1.55 }}>
-              {t.fesCountdownSub}
+              {isFesFeatured ? t.fesCountdownSub : `${featuredEvent.venue} · ${featuredEvent.ticketStatus}`}
             </div>
           </div>
         </section>

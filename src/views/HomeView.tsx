@@ -74,7 +74,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
 }) => {
   const { lang, t } = useI18n();
   const [slideIdx, setSlideIdx] = useState(0);
-  const [dockCountdownMode, setDockCountdownMode] = useState<"fes" | "v34">("fes");
+  const [dockCountdownMode, setDockCountdownMode] = useState<"fes" | "v34">(() =>
+    Date.now() >= new Date("2026-11-27T09:30:00+08:00").getTime() ? "v34" : "fes"
+  );
 
   const v34News =
     news.find((n) => n.id.includes("167400")) ??

@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import type { NavTab } from "../industry/types";
 import { LANG_OPTIONS, useI18n, type AppLang } from "../lib/i18n";
-import type { ThemeMode } from "../lib/storage";
+import { getActiveTheme, saveTheme, type ThemeMode } from "../lib/storage";
 
 interface TopNavProps {
   activeTab: NavTab;
@@ -27,8 +27,6 @@ interface TopNavProps {
   onSync: () => void;
   onOpenSearch: () => void;
   onOpenCodes: () => void;
-  theme: ThemeMode;
-  onToggleTheme: (next: ThemeMode, ev: React.MouseEvent<HTMLButtonElement>) => void;
 }
 
 const DESKTOP_TABS: Array<{ id: NavTab; icon: React.ReactNode }> = [
@@ -49,12 +47,33 @@ export const TopNav: React.FC<TopNavProps> = ({
   onSync,
   onOpenSearch,
   onOpenCodes,
-  theme,
-  onToggleTheme,
 }) => {
   const { lang, setLang, t } = useI18n();
   const [scrolled, setScrolled] = useState(false);
   const [scrollPct, setScrollPct] = useState(0);
+  const themeBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  // Zero-React-rerender, zero-snapshot-freeze instant theme toggle (pure CSS drives icon rotation + smooth surface fade)
+  const handleToggleThemeClick = useCallback(() => {
+    const current = getActiveTheme();
+    const next: ThemeMode = current === "dark" ? "light" : "dark";
+    saveTheme(next);
+    const btn = themeBtnRef.current;
+    if (btn) {
+      const nextLabel = next === "dark" ? t.themeToLight : t.themeToDark;
+      btn.setAttribute("aria-label", nextLabel);
+      btn.setAttribute("title", nextLabel);
+    }
+  }, [t.themeToDark, t.themeToLight]);
+
+  useEffect(() => {
+    const btn = themeBtnRef.current;
+    if (!btn) return;
+    const cur = getActiveTheme();
+    const label = cur === "dark" ? t.themeToLight : t.themeToDark;
+    btn.setAttribute("aria-label", label);
+    btn.setAttribute("title", label);
+  }, [t.themeToDark, t.themeToLight]);
 
   // Magnetic sliding pill indicator measurement
   const navRef = useRef<HTMLElement | null>(null);
@@ -245,11 +264,12 @@ export const TopNav: React.FC<TopNavProps> = ({
               <span className="utility-divider" aria-hidden="true" />
 
               <button
+                ref={themeBtnRef}
                 type="button"
-                className={`utility-icon-btn theme-toggle-btn ${theme === "dark" ? "is-dark" : "is-light"}`}
-                aria-label={theme === "dark" ? t.themeToLight : t.themeToDark}
-                title={theme === "dark" ? t.themeToLight : t.themeToDark}
-                onClick={(e) => onToggleTheme(theme === "dark" ? "light" : "dark", e)}
+                className="utility-icon-btn theme-toggle-btn"
+                aria-label={t.themeToLight}
+                title={t.themeToLight}
+                onClick={handleToggleThemeClick}
               >
                 <span className="theme-icon-layer theme-icon-sun" aria-hidden="true">
                   <Sun size={14.5} />

@@ -224,7 +224,7 @@ export const ArticleModal: React.FC<ArticleModalProps> = ({
             }}
           >
             <span style={{ fontSize: 12.5, color: "var(--text-3)" }}>
-              {t.sourcePrefix}{item.source} · {t.sourcesMentioned(item.sourceCount)}
+              {t.sourcePrefix}{item.source}
             </span>
             <a
               href={item.originalUrl}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, Copy, ExternalLink, Ticket, X } from "lucide-react";
 import { REDEEM_CODES } from "../industry/codes";
 import { localizeCode } from "../industry/localizedData";
@@ -16,6 +16,15 @@ export const RedeemCodesStrip: React.FC<RedeemCodesStripProps> = ({
 }) => {
   const { lang, t } = useI18n();
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    },
+    []
+  );
+
   const activeCodes = REDEEM_CODES.filter((c) => c.status !== "expired").map((c) =>
     localizeCode(c, lang)
   );
@@ -24,7 +33,8 @@ export const RedeemCodesStrip: React.FC<RedeemCodesStripProps> = ({
   const handleCopy = (code: string) => {
     onCopyCode(code);
     setCopiedCode(code);
-    window.setTimeout(() => {
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
       setCopiedCode((prev) => (prev === code ? null : prev));
     }, 1600);
   };
@@ -85,6 +95,14 @@ export const RedeemCodesModal: React.FC<RedeemCodesModalProps> = ({
 }) => {
   const { lang, t } = useI18n();
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const modalCopyTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (modalCopyTimerRef.current) window.clearTimeout(modalCopyTimerRef.current);
+    },
+    []
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -103,7 +121,8 @@ export const RedeemCodesModal: React.FC<RedeemCodesModalProps> = ({
   const handleModalCopy = (code: string) => {
     onCopyCode(code);
     setCopiedCode(code);
-    window.setTimeout(() => {
+    if (modalCopyTimerRef.current) window.clearTimeout(modalCopyTimerRef.current);
+    modalCopyTimerRef.current = window.setTimeout(() => {
       setCopiedCode((prev) => (prev === code ? null : prev));
     }, 1600);
   };

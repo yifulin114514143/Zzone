@@ -5,8 +5,6 @@
 
 :root,
 [data-theme="dark"] {
-  color-scheme: dark;
-
   /* Deep Obsidian Velvet Surfaces */
   --bg: #090b10;
   --bg-subtle: #11141d;
@@ -72,8 +70,6 @@
 }
 
 [data-theme="light"] {
-  color-scheme: light;
-
   --bg: #f5f6f8;
   --bg-subtle: #eceef3;
   --surface: #ffffff;
@@ -224,49 +220,6 @@ img {
   to {
     transform: rotate(360deg);
   }
-}
-
-/* Suppress mid-transition color/bg CSS fades during root theme snapshot capture */
-.theme-no-transition *,
-.theme-no-transition *::before,
-.theme-no-transition *::after {
-  transition: none !important;
-}
-
-/* Bidirectional Circular View Transition (Zero First/Last Frame Flash) */
-::view-transition {
-  pointer-events: none;
-}
-
-::view-transition-group(root) {
-  animation: none;
-}
-
-::view-transition-image-pair(root) {
-  isolation: auto;
-}
-
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
-  display: block;
-}
-
-.vt-to-light::view-transition-old(root) {
-  z-index: 1;
-}
-.vt-to-light::view-transition-new(root) {
-  z-index: 9999;
-  clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
-}
-
-.vt-to-dark::view-transition-new(root) {
-  z-index: 1;
-}
-.vt-to-dark::view-transition-old(root) {
-  z-index: 9999;
-  clip-path: circle(var(--vt-r, 150vmax) at var(--vt-x, 50%) var(--vt-y, 50%));
 }
 
 @media (prefers-reduced-motion: reduce) {

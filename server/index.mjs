@@ -484,19 +484,23 @@ async function runLiveSync() {
       ingestBbsPosts(j?.data?.list, "hoyolab");
     }
 
-    if (jpRes.status === "fulfilled" && jpRes.value.ok) {
-      const jpJson = await jpRes.value.json();
-      ingestOfficialContent(jpJson?.data?.list, "zzz-jp");
-    }
+    // Only diff regional JP/KR/TW feeds when the global CN/EN baseline succeeded,
+    // preventing 50+ duplicate non-CN notices from flooding the CN feed on transient global timeouts.
+    if (stats.hoyoverse > 0) {
+      if (jpRes.status === "fulfilled" && jpRes.value.ok) {
+        const jpJson = await jpRes.value.json();
+        ingestOfficialContent(jpJson?.data?.list, "zzz-jp");
+      }
 
-    if (krRes.status === "fulfilled" && krRes.value.ok) {
-      const krJson = await krRes.value.json();
-      ingestOfficialContent(krJson?.data?.list, "zzz-kr");
-    }
+      if (krRes.status === "fulfilled" && krRes.value.ok) {
+        const krJson = await krRes.value.json();
+        ingestOfficialContent(krJson?.data?.list, "zzz-kr");
+      }
 
-    if (twRes.status === "fulfilled" && twRes.value.ok) {
-      const twJson = await twRes.value.json();
-      ingestOfficialContent(twJson?.data?.list, "zzz-tw");
+      if (twRes.status === "fulfilled" && twRes.value.ok) {
+        const twJson = await twRes.value.json();
+        ingestOfficialContent(twJson?.data?.list, "zzz-tw");
+      }
     }
 
     // Native YouTube Atom RSS (@ZZZ_Official) — keeps top official trailers/EP/retrospectives without duplicating Special Program recaps
@@ -888,13 +892,22 @@ async function runLiveEventsSync() {
       }
     }
 
-    cache.liveEvents = liveList;
-    cache.eventsCheckedAt = new Date().toISOString();
-    cache.sourceStats.ticket = biliCount;
-    cache.sourceStats.cpp = cppCount;
-    console.log(
-      `[Zzone Events] Live synced ${liveList.length} conventions/fan-only events (biliShow=${biliCount}, cpp=${cppCount})`
-    );
+    if (liveList.length > 0 || cache.liveEvents.length === 0) {
+      // Preserve last healthy liveEvents when both upstream APIs fail transiently
+      if (liveList.length > 0) {
+        cache.liveEvents = liveList;
+        cache.sourceStats.ticket = biliCount;
+        cache.sourceStats.cpp = cppCount;
+      }
+      cache.eventsCheckedAt = new Date().toISOString();
+      console.log(
+        `[Zzone Events] Live synced ${liveList.length} conventions/fan-only events (biliShow=${biliCount}, cpp=${cppCount})`
+      );
+    } else {
+      console.warn(
+        `[Zzone Events] Transient upstream failure (0 fetched); preserving ${cache.liveEvents.length} cached events`
+      );
+    }
   } catch (err) {
     console.warn("[Zzone Events] Live sync error:", err.message);
   }
@@ -1201,6 +1214,16 @@ async function syncMiHoYoGiftCatalog() {
     }
 
     catalog.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    // Guard against partial pagination timeouts truncating an already healthy full catalog
+    if (
+      cache.mihoyogiftCatalog.length > 0 &&
+      catalog.length < Math.min(cache.mihoyogiftCatalog.length * 0.65, total * 0.55)
+    ) {
+      console.warn(
+        `[Zzone miHoYoGift] Partial sync detected (${catalog.length}/${total}); preserving ${cache.mihoyogiftCatalog.length} cached goods`
+      );
+      return;
+    }
     cache.mihoyogiftCatalog = catalog;
     cache.mihoyogiftTotal = total;
     console.log(

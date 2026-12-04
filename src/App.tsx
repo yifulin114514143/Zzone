@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { ArrowUp } from "lucide-react";
 import { REDEEM_CODES } from "./industry/codes";
 import { localizeEvent, localizeMerch } from "./industry/localizedData";
@@ -17,7 +16,6 @@ import {
   saveLang,
   saveTheme,
   storageKeys,
-  type ThemeMode,
 } from "./lib/storage";
 import { ArticleModal } from "./components/ArticleModal";
 import { GlobalSearchModal } from "./components/GlobalSearchModal";
@@ -61,7 +59,6 @@ const MERCH_CHECK_TOAST: Record<AppLang, { ok: string; fallback: string; backTop
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTab>(() => getInitialTab());
-  const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [lang, setLangState] = useState<AppLang>(() => loadLang());
   const [news, setNews] = useState<NewsItem[]>(INITIAL_NEWS);
   const [events, setEvents] = useState<OfflineEvent[]>(OFFLINE_EVENTS);
@@ -89,7 +86,6 @@ export const App: React.FC = () => {
   );
   const [toast, setToast] = useState<string | null>(null);
   const syncSeqRef = useRef(0);
-  const themeTransitionRef = useRef<{ skipTransition?: () => void } | null>(null);
 
   const t = UI_DICT[lang];
 
@@ -111,8 +107,8 @@ export const App: React.FC = () => {
   }, [toast]);
 
   useEffect(() => {
-    saveTheme(theme);
-  }, [theme]);
+    saveTheme(loadTheme(), true);
+  }, []);
 
   useEffect(() => {
     const onScroll = () => setShowBackTop(window.scrollY > 360);
@@ -170,11 +166,11 @@ export const App: React.FC = () => {
             const evJson = await evRes.json();
             if (Array.isArray(evJson?.pushedEvents) && evJson.pushedEvents.length > 0) {
               setEvents((prev) => {
-                const existing = new Set(prev.map((x) => x.id));
-                const additions = (evJson.pushedEvents as OfflineEvent[]).filter(
-                  (x) => !existing.has(x.id)
-                );
-                return additions.length ? [...additions, ...prev] : prev;
+                const incoming = evJson.pushedEvents as OfflineEvent[];
+                const byId = new Map<string, OfflineEvent>();
+                for (const x of incoming) byId.set(x.id, x);
+                const kept = prev.filter((x) => !byId.has(x.id));
+                return [...incoming, ...kept];
               });
             }
           }
@@ -183,18 +179,20 @@ export const App: React.FC = () => {
             if (mJson?.lastCheckedAt) setMerchCheckedAt(mJson.lastCheckedAt);
             if (Array.isArray(mJson?.pushedMerch) && mJson.pushedMerch.length > 0) {
               setMerch((prev) => {
-                const existing = new Set(prev.map((x) => x.id));
-                const additions = (mJson.pushedMerch as MerchItem[])
-                  .filter((x) => !existing.has(x.id))
-                  .map((x) => ({
-                    ...x,
-                    merchLine:
-                      x.merchLine ||
-                      (x.cadence === "collab_drop" || x.category === "collab_merch"
-                        ? "collab"
-                        : "game"),
-                  }));
-                return additions.length ? [...prev, ...additions] : prev;
+                const normalized = (mJson.pushedMerch as MerchItem[]).map((x) => ({
+                  ...x,
+                  merchLine:
+                    x.merchLine ||
+                    (x.cadence === "collab_drop" || x.category === "collab_merch"
+                      ? ("collab" as const)
+                      : ("game" as const)),
+                }));
+                const incomingMap = new Map<string, MerchItem>();
+                for (const x of normalized) incomingMap.set(x.id, x);
+                const updatedPrev = prev.map((x) => incomingMap.get(x.id) ?? x);
+                const prevIds = new Set(prev.map((x) => x.id));
+                const additions = normalized.filter((x) => !prevIds.has(x.id));
+                return [...updatedPrev, ...additions];
               });
             }
           }
@@ -231,18 +229,20 @@ export const App: React.FC = () => {
         setMerchCheckedAt(json.lastCheckedAt || new Date().toISOString());
         if (Array.isArray(json.pushedMerch) && json.pushedMerch.length > 0) {
           setMerch((prev) => {
-            const existing = new Set(prev.map((x) => x.id));
-            const additions = (json.pushedMerch as MerchItem[])
-              .filter((x) => !existing.has(x.id))
-              .map((x) => ({
-                ...x,
-                merchLine:
-                  x.merchLine ||
-                  (x.cadence === "collab_drop" || x.category === "collab_merch"
-                    ? "collab"
-                    : "game"),
-              }));
-            return additions.length ? [...prev, ...additions] : prev;
+            const normalized = (json.pushedMerch as MerchItem[]).map((x) => ({
+              ...x,
+              merchLine:
+                x.merchLine ||
+                (x.cadence === "collab_drop" || x.category === "collab_merch"
+                  ? ("collab" as const)
+                  : ("game" as const)),
+            }));
+            const incomingMap = new Map<string, MerchItem>();
+            for (const x of normalized) incomingMap.set(x.id, x);
+            const updatedPrev = prev.map((x) => incomingMap.get(x.id) ?? x);
+            const prevIds = new Set(prev.map((x) => x.id));
+            const additions = normalized.filter((x) => !prevIds.has(x.id));
+            return [...updatedPrev, ...additions];
           });
         }
         showToast(copy.ok);
@@ -257,99 +257,6 @@ export const App: React.FC = () => {
       setIsCheckingMerch(false);
     }
   }, [lang, showToast]);
-
-  const handleToggleTheme = useCallback(
-    (next: ThemeMode, ev: React.MouseEvent<HTMLButtonElement>) => {
-      if (next === theme) return;
-
-      const rect = ev.currentTarget.getBoundingClientRect();
-      const hasPointer = ev.clientX > 0 || ev.clientY > 0;
-      const x = Math.round(hasPointer ? ev.clientX : rect.left + rect.width / 2);
-      const y = Math.round(hasPointer ? ev.clientY : rect.top + rect.height / 2);
-      const endRadius = Math.ceil(
-        Math.hypot(
-          Math.max(x, window.innerWidth - x),
-          Math.max(y, window.innerHeight - y)
-        )
-      );
-
-      const prefersReduced =
-        typeof window !== "undefined" &&
-        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-
-      const doc = document as Document & {
-        startViewTransition?: (cb: () => void) => {
-          ready: Promise<void>;
-          finished: Promise<void>;
-          skipTransition?: () => void;
-        };
-      };
-
-      // Cancel any in-flight theme transition cleanly so rapid clicks never flash
-      try {
-        themeTransitionRef.current?.skipTransition?.();
-      } catch {
-        // ignore
-      }
-      themeTransitionRef.current = null;
-
-      if (!doc.startViewTransition || prefersReduced) {
-        saveTheme(next);
-        setTheme(next);
-        return;
-      }
-
-      const isToDark = next === "dark";
-      const root = document.documentElement;
-      root.style.setProperty("--vt-x", `${x}px`);
-      root.style.setProperty("--vt-y", `${y}px`);
-      root.style.setProperty("--vt-r", `${endRadius}px`);
-      root.classList.remove("vt-to-dark", "vt-to-light", "theme-no-transition");
-      root.classList.add("theme-no-transition", isToDark ? "vt-to-dark" : "vt-to-light");
-
-      const transition = doc.startViewTransition(() => {
-        flushSync(() => {
-          saveTheme(next);
-          setTheme(next);
-        });
-        // Force synchronous style commit so the captured new snapshot has final theme colors (no mid-transition flash)
-        void root.offsetWidth;
-      });
-      themeTransitionRef.current = transition;
-
-      transition.ready
-        .then(() => {
-          const clipPath = [
-            `circle(0px at ${x}px ${y}px)`,
-            `circle(${endRadius}px at ${x}px ${y}px)`,
-          ];
-          root.animate(
-            {
-              clipPath: isToDark ? [...clipPath].reverse() : clipPath,
-            },
-            {
-              duration: isToDark ? 380 : 420,
-              easing: isToDark
-                ? "cubic-bezier(0.4, 0, 0.2, 1)"
-                : "cubic-bezier(0.22, 1, 0.36, 1)",
-              fill: "forwards",
-              pseudoElement: isToDark
-                ? "::view-transition-old(root)"
-                : "::view-transition-new(root)",
-            }
-          );
-        })
-        .catch(() => {});
-
-      transition.finished.finally(() => {
-        if (themeTransitionRef.current === transition) {
-          themeTransitionRef.current = null;
-        }
-        root.classList.remove("vt-to-dark", "vt-to-light", "theme-no-transition");
-      });
-    },
-    [theme]
-  );
 
   const handleToggleBookmark = useCallback(
     (id: string) => {
@@ -459,8 +366,6 @@ export const App: React.FC = () => {
         onSync={handleManualSync}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenCodes={() => setCodesModalOpen(true)}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
       />
 
       <main className="main-wrap">

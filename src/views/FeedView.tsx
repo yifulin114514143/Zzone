@@ -36,6 +36,9 @@ const SOURCE_KEYS: Array<SourcePlatformKey | "all"> = [
   "miyoushe",
   "hoyolab",
   "zzz-jp",
+  "zzz-kr",
+  "zzz-tw",
+  "youtube",
   "x",
   "bilibili",
 ];
@@ -108,7 +111,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 type="button"
                 aria-label="Clear"
                 onClick={() => setQuery("")}
-                style={{ background: "none", border: "none", padding: 2 }}
+                style={{ background: "none", border: "none", padding: 2, color: "var(--text-3)", display: "grid", placeItems: "center" }}
               >
                 <X size={14} />
               </button>
@@ -120,6 +123,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
               value={platform}
               onChange={(e) => setPlatform(e.target.value as SourcePlatformKey | "all")}
               aria-label={t.allSourcesOpt}
+              className="merch-sort-select"
               style={{
                 height: 36,
                 padding: "0 12px",
